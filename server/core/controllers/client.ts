@@ -8,7 +8,7 @@ import { Hooks } from '@server/lib/plugins/hooks.js'
 import { getServerActor } from '@server/models/application/application.js'
 import express from 'express'
 import { constants, promises as fs } from 'fs'
-import { join } from 'path'
+import { extname, join } from 'path'
 import { STATIC_MAX_AGE } from '../initializers/constants.js'
 import { ClientHtml, sendHTML, serveIndexHTML } from '../lib/html/client-html.js'
 import { asyncMiddleware, buildRateLimiter, embedCSP } from '../middlewares/index.js'
@@ -89,7 +89,7 @@ for (const staticClientOverride of staticClientOverrides) {
 }
 
 clientsRouter.use('/client/locales/:locale/:file.json', serveServerTranslations)
-clientsRouter.use('/client', express.static(distPath, { maxAge: STATIC_MAX_AGE.CLIENT }))
+clientsRouter.use('/client', servePrecompressedStatic(distPath), express.static(distPath, { maxAge: STATIC_MAX_AGE.CLIENT }))
 
 // 404 for static files not found
 clientsRouter.use('/client/*', (req: express.Request, res: express.Response) => {
@@ -237,6 +237,44 @@ async function generateManifest (req: express.Request, res: express.Response) {
     display: 'standalone',
     icons
   })
+}
+
+// Serve .br/.gz siblings generated at build time instead of the raw asset when the client supports it
+function servePrecompressedStatic (staticPath: string) {
+  const compressibleExtensions = new Set([ '.js', '.mjs', '.css', '.html', '.svg', '.json', '.webmanifest', '.xml', '.txt', '.ttf' ])
+  const encodings = [
+    { encoding: 'br', suffix: '.br' },
+    { encoding: 'gzip', suffix: '.gz' }
+  ]
+
+  return async (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next()
+
+    const extension = extname(req.path)
+    if (!compressibleExtensions.has(extension)) return next()
+
+    const acceptEncoding = req.headers['accept-encoding']
+    if (typeof acceptEncoding !== 'string') return next()
+
+    res.setHeader('Vary', 'Accept-Encoding')
+
+    for (const { encoding, suffix } of encodings) {
+      if (!acceptEncoding.includes(encoding)) continue
+
+      try {
+        await fs.access(join(staticPath, decodeURIComponent(req.path)) + suffix, constants.R_OK)
+      } catch {
+        continue
+      }
+
+      req.url = req.url.replace(req.path, req.path + suffix)
+      res.setHeader('Content-Encoding', encoding)
+      res.type(extension)
+      break
+    }
+
+    return next()
+  }
 }
 
 function serveClientOverride (path: string) {
