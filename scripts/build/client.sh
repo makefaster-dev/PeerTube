@@ -95,3 +95,8 @@ fi
 
 # Copy runtime locales
 cp -r "./src/locale" "./dist/locale"
+
+cd ..
+
+# Generate .br/.gz siblings the server can serve directly
+node scripts/build/precompress-client.mjs ./client/dist

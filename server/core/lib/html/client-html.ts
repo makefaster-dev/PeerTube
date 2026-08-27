@@ -55,7 +55,8 @@ class ClientHtml {
 
 function sendHTML (html: string, res: express.Response, localizedHTML = false) {
   res.set('Content-Type', 'text/html; charset=UTF-8')
-  res.set('Cache-Control', 'max-age=0, no-cache, must-revalidate')
+  // Short freshness window so repeat visits skip the revalidation round trip while still picking up changes quickly
+  res.set('Cache-Control', 'public, max-age=60')
 
   if (localizedHTML) {
     res.set('Vary', 'Accept-Language')

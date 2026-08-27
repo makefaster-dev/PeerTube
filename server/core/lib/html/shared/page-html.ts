@@ -33,7 +33,9 @@ export class PageHtml {
   }
 
   static async getDefaultHTML (req: express.Request, res: express.Response, paramLang?: string) {
-    const html = await this.getIndexHTML(req, res, paramLang)
+    let html = await this.getIndexHTML(req, res, paramLang)
+    html = this.addLandingListPreloads(html, req)
+
     const serverActor = await getServerActor()
 
     const openGraphImage = ServerConfigManager.Instance.getDefaultOpenGraph(serverActor)
@@ -116,6 +118,22 @@ export class PageHtml {
   // ---------------------------------------------------------------------------
   // Private
   // ---------------------------------------------------------------------------
+
+  // The landing page render waits on the video list requests, issued only after the app booted.
+  // Preload them so the responses are ready the moment the app asks.
+  private static addLandingListPreloads (html: string, req: express.Request) {
+    const path = req.originalUrl.split('?')[0]
+    const landingPaths = new Set([ '/', '/videos/browse', CONFIG.INSTANCE.DEFAULT_CLIENT_ROUTE ])
+    if (!landingPaths.has(path)) return html
+
+    const base = '/api/v1/videos?start=0&count=5&sort=-publishedAt&skipCount=true&nsfw=false&nsfwFlagsExcluded=0&nsfwFlagsIncluded=0'
+
+    const tags = [ `${base}&isLive=true`, `${base}&isLive=false` ]
+      .map(url => `<link rel="preload" as="fetch" crossorigin="anonymous" href="${escapeHTML(url)}">`)
+      .join('')
+
+    return html.replace('</head>', tags + '</head>')
+  }
 
   private static getEmbedHTMLPath () {
     return join(root(), 'client', 'dist', 'standalone', 'videos', 'embed.html')
